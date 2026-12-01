@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,12 +18,30 @@ export function alivePids(kind?: 'tty' | 'pipe'): number[] {
     .filter(isAlive);
 }
 
-/** Probes a pid with signal 0, which sends no signal. */
+/**
+ * Whether the fixture program that wrote this pid still runs. Windows soon gives a freed pid to
+ * another process, so a pid that answers signal 0 counts only while its command line runs the fixture.
+ */
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
-    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH');
+    if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return false;
+  }
+  return commandLineOf(pid).toLowerCase().includes(fixtureProgram.toLowerCase());
+}
+
+/** The command line of the process with this pid, or '' when none runs. */
+function commandLineOf(pid: number): string {
+  if (process.platform === 'win32') {
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`], { encoding: 'utf8', windowsHide: true });
+  }
+  try {
+    return execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' });
+  } catch (error) {
+    // ps exits with 1 when no process has the pid.
+    if (error instanceof Error && 'status' in error && error.status === 1) return '';
+    throw error;
   }
 }
