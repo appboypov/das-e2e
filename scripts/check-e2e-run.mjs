@@ -1,12 +1,13 @@
 // Checks what the own e2e runs leave behind: a PNG of the screen for each
 // attempt of the expected failure, and no fixture program that still runs.
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { alivePids, fixtureHome } from '../tests/e2e/fixture-home.ts';
 
 const pictureTest = 'a failing test leaves a picture of the screen';
 const repeats = 3;
 const output = '.e2e/terminal';
-const pidsFolder = '.e2e/fixture-home/pids';
+const pidsFolder = path.join(fixtureHome, 'pids');
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const failures = [...pictureFailures(), ...attemptCleanupFailures(), ...leftoverFailures()];
@@ -53,19 +54,5 @@ function attemptCleanupFailures() {
 }
 
 function leftoverFailures() {
-  if (!existsSync(pidsFolder)) return [];
-  return readdirSync(pidsFolder)
-    .map(Number)
-    .filter(isAlive)
-    .map((pid) => `fixture program ${pid} still runs`);
-}
-
-/** Probes a pid with signal 0, which sends no signal. */
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code !== 'ESRCH';
-  }
+  return alivePids().map((pid) => `fixture program ${pid} still runs`);
 }
